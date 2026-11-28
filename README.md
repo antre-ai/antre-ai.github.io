@@ -66,6 +66,12 @@ npm test
 Put screenshots in `screenshots/` (or point `SCREENSHOTS_DIR` elsewhere) to see
 them locally. `--offline` skips the GitHub API and writes an empty `releases.json`.
 
+## Following another antre branch
+
+The repository variable `ANTRE_REF` (default `main`) picks the antre branch the
+docs, tokens and install script come from, for the scheduled and push runs
+alike. Delete it once that branch is merged.
+
 ## Custom domain
 
 One setting, the `SITE_DOMAIN` repository variable (a bare host such as

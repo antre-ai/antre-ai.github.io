@@ -49,13 +49,14 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           SITE_SHA: ${{ github.sha }}
+          ANTRE_REF: ${{ vars.ANTRE_REF || 'main' }}
           ORIGIN: ${{ vars.SITE_DOMAIN && format('https://{0}', vars.SITE_DOMAIN) || 'https://antre-ai.github.io' }}
         run: |
           if [ "$EVENT" != "schedule" ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          antre_sha=$(git ls-remote https://github.com/antre-ai/antre.git refs/heads/main | cut -f1)
+          antre_sha=$(git ls-remote https://github.com/antre-ai/antre.git "refs/heads/${ANTRE_REF}" | cut -f1)
           screenshots_sha=$(git ls-remote https://github.com/antre-ai/antre.git refs/heads/site-screenshots | cut -f1)
           release=$(curl -fsSL -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/antre-ai/antre/releases?per_page=1" | jq -r '.[0].tag_name // ""')
@@ -88,7 +89,8 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           repository: antre-ai/antre
-          ref: ${{ inputs.antre_ref || 'main' }}
+          # vars.ANTRE_REF lets the site follow a branch of antre until it is merged.
+          ref: ${{ inputs.antre_ref || vars.ANTRE_REF || 'main' }}
           path: antre
           persist-credentials: false
           sparse-checkout: |
