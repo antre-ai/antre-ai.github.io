@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
     inputs:
       antre_ref:
-        description: "antre-ai/antre branch, tag or commit to build the docs from"
-        default: main
+        description: "antre-ai/antre branch, tag or commit to build from (empty: the ANTRE_REF variable, else main)"
+        default: ""
         type: string
   # Picks up docs, release and screenshot changes in antre-ai/antre; skipped when nothing changed.
   schedule:
