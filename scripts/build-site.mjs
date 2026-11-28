@@ -23,7 +23,15 @@ const FONT_PACKAGES = [
 ];
 const FONT_SUBSETS = new Set(["latin", "latin-ext"]);
 // App screenshots published by antre's Site screenshots workflow on its site-screenshots branch.
-export const SCREENSHOTS = { chat: "chat-desktop.png", settings: "settings-desktop.png", phone: "chat-phone.png" };
+// Each slot is captured as `<name>-dark.png` and `<name>-light.png` (`<name>.png` alone also works),
+// at `scale` device pixels per CSS pixel.
+export const SCREENSHOTS = {
+	chat: { name: "chat-desktop", scale: 2 },
+	settings: { name: "settings-desktop", scale: 2 },
+	phone: { name: "chat-phone", scale: 3 },
+	drawer: { name: "drawer-phone", scale: 3 },
+};
+const THEMES = ["dark", "light"];
 // Text files under public/ that name the site host; it is swapped for the custom domain when set.
 const HOST_FILES = ["llms.txt", ".well-known"];
 
@@ -100,30 +108,56 @@ export function pngSize(buffer) {
 	return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
-/** Copies the screenshots that exist and returns, per slot, an <img> or the placeholder. */
+async function copyScreenshot(screenshotsDir, outDir, file, scale) {
+	let buffer;
+	try {
+		buffer = await readFile(path.join(screenshotsDir, file));
+	} catch {
+		return null;
+	}
+	const size = pngSize(buffer);
+	if (!size) return null;
+	await mkdir(path.join(outDir, "screenshots"), { recursive: true });
+	await writeFile(path.join(outDir, "screenshots", file), buffer);
+	const hash = createHash("sha256").update(buffer).digest("hex").slice(0, 10);
+	return {
+		src: `/screenshots/${file}?v=${hash}`,
+		width: Math.round(size.width / scale),
+		height: Math.round(size.height / scale),
+	};
+}
+
+/**
+ * Copies the screenshots that exist and returns, per slot, `{ dark, light }` (both themes captured),
+ * `{ any }` (one picture for both) or nothing (placeholder).
+ */
 async function prepareScreenshots(screenshotsDir, outDir) {
 	const shots = {};
-	for (const [slot, file] of Object.entries(SCREENSHOTS)) {
-		let buffer;
-		try {
-			buffer = await readFile(path.join(screenshotsDir, file));
-		} catch {
+	for (const [slot, { name, scale }] of Object.entries(SCREENSHOTS)) {
+		const [dark, light] = await Promise.all(
+			THEMES.map((theme) => copyScreenshot(screenshotsDir, outDir, `${name}-${theme}.png`, scale)),
+		);
+		if (dark && light) {
+			shots[slot] = { dark, light };
 			continue;
 		}
-		const size = pngSize(buffer);
-		if (!size) continue;
-		await mkdir(path.join(outDir, "screenshots"), { recursive: true });
-		await writeFile(path.join(outDir, "screenshots", file), buffer);
-		const hash = createHash("sha256").update(buffer).digest("hex").slice(0, 10);
-		shots[slot] = { src: `/screenshots/${file}?v=${hash}`, ...size };
+		const any = await copyScreenshot(screenshotsDir, outDir, `${name}.png`, scale);
+		if (any) shots[slot] = { any };
 	}
 	return shots;
 }
 
-function shotMarkup(shot, caption, placeholder) {
+function imgTag(image, caption, className) {
+	const cls = className ? ` class="${className}"` : "";
+	return `<img${cls} src="${image.src}" alt="${escapeAttr(caption)}" width="${image.width}" height="${image.height}" loading="lazy" decoding="async">`;
+}
+
+export function shotMarkup(shot, caption, placeholder) {
 	if (!shot) return `<div class="shot__frame"><span>${placeholder}</span></div>`;
-	// Retina captures: display at half their pixel size.
-	return `<div class="shot__frame shot__frame--img"><img src="${shot.src}" alt="${escapeAttr(caption)}" width="${shot.width / 2}" height="${shot.height / 2}" loading="lazy" decoding="async"></div>`;
+	const images = shot.any
+		? imgTag(shot.any, caption)
+		: THEMES.map((theme) => imgTag(shot[theme], caption, `shot__img--${theme}`)).join("");
+	return `<div class="shot__frame shot__frame--img">${images}</div>`;
 }
 
 async function exists(file) {

@@ -145,9 +145,25 @@ describe("buildSite", () => {
 		const fr = await readFile(path.join(outDir, "fr", "index.html"), "utf8");
 		assert.match(en, /<img src="\/screenshots\/chat-desktop\.png\?v=[0-9a-f]{10}" alt="Chat with per-tool cards and inline diffs" width="1440" height="900"/);
 		assert.match(fr, /alt="La conversation, avec une carte par outil et les diffs en ligne"/);
-		assert.equal((en.match(/Screenshot coming soon/g) ?? []).length, 2);
+		assert.equal((en.match(/Screenshot coming soon/g) ?? []).length, 3);
 		assert.ok(await exists(path.join(outDir, "screenshots", "chat-desktop.png")));
 		assert.equal(await exists(path.join(outDir, "screenshots", "chat-phone.png")), false);
+	});
+
+	test("shows the capture matching the page theme when both themes exist", async () => {
+		const outDir = path.join(work, "themed");
+		const screenshotsDir = path.join(work, "themed-screens");
+		await mkdir(screenshotsDir, { recursive: true });
+		await writeFile(path.join(screenshotsDir, "drawer-phone-dark.png"), fakePng(1179, 2556));
+		await writeFile(path.join(screenshotsDir, "drawer-phone-light.png"), fakePng(1179, 2556));
+		await writeFile(path.join(screenshotsDir, "chat-phone-dark.png"), fakePng(1179, 2556));
+		await buildSite({ outDir, antreDir: antre, screenshotsDir, domain: "", releases: [] });
+
+		const en = await readFile(path.join(outDir, "index.html"), "utf8");
+		assert.match(en, /<img class="shot__img--dark" src="\/screenshots\/drawer-phone-dark\.png\?v=[0-9a-f]{10}" alt="[^"]+" width="393" height="852"/);
+		assert.match(en, /<img class="shot__img--light" src="\/screenshots\/drawer-phone-light\.png\?v=[0-9a-f]{10}"/);
+		// One theme alone is not enough: the phone slot keeps its placeholder.
+		assert.equal((en.match(/Screenshot coming soon/g) ?? []).length, 3);
 	});
 
 	test("builds EN and FR pages, assets and Pages files without a CNAME by default", async () => {
