@@ -1,0 +1,155 @@
+# Builds https://antre-ai.github.io/ from this repo plus the public antre-ai/antre repo
+# (docs, install.sh, design tokens) and deploys it with GitHub Pages. No stored secret:
+# antre is public and deploy-pages uses a short-lived OIDC token. See README.md.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      antre_ref:
+        description: "antre-ai/antre branch, tag or commit to build the docs from"
+        default: main
+        type: string
+  # Picks up docs and release changes in antre-ai/antre; skipped when nothing changed.
+  schedule:
+    - cron: "23 * * * *"
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  zizmor:
+    name: Workflow Security
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@135698455da5c3b3e55f73f4419e481ab68cdd95 # v0.4.1
+        with:
+          advanced-security: false
+          online-audits: false
+
+  changes:
+    name: Check for changes
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      build: ${{ steps.compare.outputs.build }}
+    steps:
+      - name: Compare with the deployed build
+        id: compare
+        env:
+          EVENT: ${{ github.event_name }}
+          SITE_SHA: ${{ github.sha }}
+          ORIGIN: ${{ vars.SITE_DOMAIN && format('https://{0}', vars.SITE_DOMAIN) || 'https://antre-ai.github.io' }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          antre_sha=$(git ls-remote https://github.com/antre-ai/antre.git refs/heads/main | cut -f1)
+          release=$(curl -fsSL -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/antre-ai/antre/releases?per_page=1" | jq -r '.[0].tag_name // ""')
+          deployed=$(curl -fsSL "$ORIGIN/build.json" || echo '{}')
+          if [ "$(jq -r '.antre // ""' <<<"$deployed")" = "$antre_sha" ] \
+            && [ "$(jq -r '.site // ""' <<<"$deployed")" = "$SITE_SHA" ] \
+            && [ "$(jq -r '.latest_tag // ""' <<<"$deployed")" = "$release" ]; then
+            echo "Nothing changed since the deployed build."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build site
+    needs: [zizmor, changes]
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      # Bare host name of a custom domain; empty keeps https://antre-ai.github.io.
+      SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          repository: antre-ai/antre
+          ref: ${{ inputs.antre_ref || 'main' }}
+          path: antre
+          persist-credentials: false
+          sparse-checkout: |
+            /docs/
+            /crates/web/ui/src/theme/
+            /install.sh
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            antre/docs/package-lock.json
+
+      - uses: taiki-e/install-action@f176c07a0a40cbfdd08ee9aa8bf1655701d11e69 # v2.67.25
+        with:
+          tool: lychee@0.24.2
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix antre/docs
+
+      - name: Build documentation
+        run: npm run build --prefix antre/docs
+
+      - name: Test
+        run: npm test
+
+      - name: Build site
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ANTRE_DIR: antre
+        run: |
+          export ANTRE_SHA="$(git -C antre rev-parse HEAD)"
+          node scripts/build-site.mjs --require-docs
+          latest_tag=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+            "https://api.github.com/repos/antre-ai/antre/releases?per_page=1" | jq -r '.[0].tag_name // ""')
+          jq --arg tag "$latest_tag" '.latest_tag = $tag' dist/build.json > dist/build.json.tmp
+          mv dist/build.json.tmp dist/build.json
+
+      - name: Check links
+        run: lychee --offline --root-dir "$PWD/dist" --no-progress dist
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
+          # .well-known/ is part of the site.
+          include-hidden-files: true
+
+  deploy:
+    name: Deploy
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

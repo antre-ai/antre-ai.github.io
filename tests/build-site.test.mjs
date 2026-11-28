@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+
+import { buildSite, DEFAULT_ORIGIN, fontFaces, releasesManifest, renderTemplate, resolveOrigin } from "../scripts/build-site.mjs";
+
+const exists = (file) =>
+	stat(file).then(
+		() => true,
+		() => false,
+	);
+
+describe("resolveOrigin", () => {
+	test("defaults to the org Pages host without a CNAME", () => {
+		assert.deepEqual(resolveOrigin(undefined), { origin: DEFAULT_ORIGIN, cname: null });
+		assert.deepEqual(resolveOrigin("  "), { origin: DEFAULT_ORIGIN, cname: null });
+	});
+
+	test("accepts a bare custom domain", () => {
+		assert.deepEqual(resolveOrigin("Antre.Example"), { origin: "https://antre.example", cname: "antre.example" });
+	});
+
+	for (const bad of ["https://antre.example", "antre.example/docs", "a b.example", 'x".example', "localhost", "-a.example"]) {
+		test(`rejects ${JSON.stringify(bad)}`, () => {
+			assert.throws(() => resolveOrigin(bad), /SITE_DOMAIN/);
+		});
+	}
+});
+
+describe("renderTemplate", () => {
+	test("prefers locale strings over globals", () => {
+		assert.equal(renderTemplate("{{a}} {{site}}", { a: "x", site: "local" }, { site: "g" }), "x local");
+	});
+
+	test("fails on unknown keys", () => {
+		assert.throws(() => renderTemplate("{{missing.key}}", {}, {}), /missing\.key/);
+	});
+});
+
+describe("fontFaces", () => {
+	const css = `/* geologica-cyrillic-wght-normal */
+@font-face {
+  font-family: 'Geologica Variable';
+  src: url(./files/geologica-cyrillic-wght-normal.woff2) format('woff2-variations');
+}
+
+/* geologica-latin-ext-wght-normal */
+@font-face {
+  font-family: 'Geologica Variable';
+  src: url(./files/geologica-latin-ext-wght-normal.woff2) format('woff2-variations');
+}
+
+/* atkinson-hyperlegible-next-latin-wght-italic */
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next Variable';
+  src: url(./files/atkinson-hyperlegible-next-latin-wght-italic.woff2) format('woff2-variations');
+}`;
+
+	test("keeps latin subsets, renames the family and rewrites URLs", () => {
+		const faces = fontFaces(css, "Geologica");
+		assert.deepEqual(
+			faces.map((face) => face.file),
+			["geologica-latin-ext-wght-normal.woff2", "atkinson-hyperlegible-next-latin-wght-italic.woff2"],
+		);
+		assert.match(faces[0].css, /font-family: 'Geologica'/);
+		assert.match(faces[0].css, /url\(\/fonts\/geologica-latin-ext-wght-normal\.woff2\)/);
+	});
+});
+
+const RELEASES = [
+	{ tag_name: "20261120.01", html_url: "https://github.com/antre-ai/antre/releases/tag/20261120.01", published_at: "2026-11-20T00:00:00Z", prerelease: false, draft: false },
+	{ tag_name: "20261201.01", html_url: "https://github.com/antre-ai/antre/releases/tag/20261201.01", published_at: "2026-12-01T00:00:00Z", prerelease: false, draft: false },
+	{ tag_name: "20261125.01", html_url: "https://github.com/antre-ai/antre/releases/tag/20261125.01", published_at: "2026-11-25T00:00:00Z", prerelease: true, draft: false },
+	{ tag_name: "20261202.01", html_url: "x", published_at: null, prerelease: false, draft: true },
+];
+
+async function emptyAntre(work) {
+	const dir = path.join(work, "empty-antre");
+	await mkdir(path.join(dir, "crates", "web", "ui", "src", "theme"), { recursive: true });
+	await writeFile(path.join(dir, "crates", "web", "ui", "src", "theme", "tokens.css"), "");
+	await writeFile(path.join(dir, "install.sh"), "");
+	return dir;
+}
+
+describe("releasesManifest", () => {
+	test("is empty before the first release", () => {
+		assert.deepEqual(releasesManifest([]), {});
+	});
+
+	test("takes the newest published release and ignores drafts and older pre-releases", () => {
+		assert.deepEqual(Object.keys(releasesManifest(RELEASES)), ["stable"]);
+	});
+
+	test("adds a pre-release newer than the stable one", () => {
+		const pre = { tag_name: "v20261205.01", html_url: "u", published_at: "2026-12-05T00:00:00Z", prerelease: true, draft: false };
+		assert.deepEqual(releasesManifest([...RELEASES, pre]).unstable, { version: "20261205.01", release_url: "u" });
+	});
+});
+
+describe("buildSite", () => {
+	let work;
+	let antre;
+	before(async () => {
+		work = await mkdtemp(path.join(tmpdir(), "antre-site-"));
+		antre = path.join(work, "antre");
+		await mkdir(path.join(antre, "docs", "dist"), { recursive: true });
+		await mkdir(path.join(antre, "crates", "web", "ui", "src", "theme"), { recursive: true });
+		await writeFile(path.join(antre, "docs", "dist", "index.html"), "<p>docs</p>");
+		await writeFile(path.join(antre, "crates", "web", "ui", "src", "theme", "tokens.css"), ":root { --lake: #52c3ce; }\n");
+		await writeFile(path.join(antre, "install.sh"), "#!/bin/sh\n");
+	});
+	after(() => rm(work, { recursive: true, force: true }));
+
+	test("builds EN and FR pages, assets and Pages files without a CNAME by default", async () => {
+		const outDir = path.join(work, "default");
+		await buildSite({ outDir, antreDir: antre, domain: "", releases: RELEASES });
+
+		const en = await readFile(path.join(outDir, "index.html"), "utf8");
+		const fr = await readFile(path.join(outDir, "fr", "index.html"), "utf8");
+		assert.match(en, /<html lang="en"/);
+		assert.match(fr, /<html lang="fr"/);
+		assert.doesNotMatch(en + fr, /\{\{/);
+		assert.match(en, /curl -fsSL https:\/\/antre-ai\.github\.io\/install\.sh \| sh/);
+		assert.match(en, /href="\/docs\/"/);
+		assert.match(en, /Content-Security-Policy/);
+
+		for (const file of [".nojekyll", "404.html", "install.sh", "favicon.svg", "avatar.png", "og-social.png", "assets/tokens.css", "assets/fonts.css", "llms.txt", ".well-known/antre-install.json", "docs/index.html"]) {
+			assert.ok(await exists(path.join(outDir, file)), `${file} missing`);
+		}
+		assert.equal(await exists(path.join(outDir, "CNAME")), false);
+		assert.match(await readFile(path.join(outDir, "assets", "fonts.css"), "utf8"), /font-family: 'Geologica'/);
+		assert.match(fr, /og-social-fr\.png/);
+		assert.deepEqual(JSON.parse(await readFile(path.join(outDir, "releases.json"), "utf8")), {
+			stable: { version: "20261201.01", release_url: "https://github.com/antre-ai/antre/releases/tag/20261201.01" },
+		});
+		const build = JSON.parse(await readFile(path.join(outDir, "build.json"), "utf8"));
+		assert.equal(build.release, "20261201.01");
+	});
+
+	test("writes the CNAME and rewrites the origin when SITE_DOMAIN is set", async () => {
+		const outDir = path.join(work, "custom");
+		await buildSite({ outDir, antreDir: antre, domain: "antre.example", releases: [] });
+
+		assert.equal(await readFile(path.join(outDir, "CNAME"), "utf8"), "antre.example\n");
+		const en = await readFile(path.join(outDir, "index.html"), "utf8");
+		assert.match(en, /<link rel="canonical" href="https:\/\/antre\.example\/">/);
+		const manifest = await readFile(path.join(outDir, ".well-known", "antre-install.json"), "utf8");
+		const llms = await readFile(path.join(outDir, "llms.txt"), "utf8");
+		assert.doesNotMatch(manifest + llms, /antre-ai\.github\.io/);
+		assert.match(manifest, /https:\/\/antre\.example\/install\.sh/);
+	});
+
+	test("fails when docs are required but missing", async () => {
+		await assert.rejects(
+			buildSite({ outDir: path.join(work, "nodocs"), antreDir: await emptyAntre(work), domain: "", requireDocs: true, releases: [] }),
+			/Docs build not found/,
+		);
+	});
+});
+
+test("buildSite fails when the releases API errors", async () => {
+	const work = await mkdtemp(path.join(tmpdir(), "antre-site-api-"));
+	try {
+		await assert.rejects(
+			buildSite({
+				outDir: path.join(work, "out"),
+				antreDir: await emptyAntre(work),
+				domain: "",
+				fetchImpl: async () => ({ ok: false, status: 503 }),
+			}),
+			/503/,
+		);
+	} finally {
+		await rm(work, { recursive: true, force: true });
+	}
+});

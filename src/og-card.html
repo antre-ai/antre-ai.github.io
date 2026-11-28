@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Source of the social images; scripts/render-images.mjs renders it per locale at 1200x630. -->
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="/assets/site.css">
+  <style>
+    body { width: 1200px; height: 630px; margin: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 96px; position: relative; overflow: hidden; }
+    body::before { content: ""; position: absolute; right: -180px; top: -140px; width: 800px; height: 800px; background: radial-gradient(closest-side, var(--lantern-wash), transparent 70%); }
+    .brand { display: flex; align-items: center; gap: 28px; position: relative; }
+    .brand svg { width: 132px; height: 132px; }
+    .brand span { font-family: var(--font-display); font-weight: 600; font-size: 128px; letter-spacing: -0.04em; line-height: 1; color: var(--ink-strong); }
+    h1 { font-size: 60px; line-height: 1.1; letter-spacing: -0.025em; margin-top: 48px; position: relative; }
+    h1 .accent { color: var(--lake); }
+    p { margin-top: 20px; font-size: 28px; color: var(--ink-muted); position: relative; }
+  </style>
+</head>
+<body>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path class="logo__arch" d="M7 25.5V16a9 9 0 0 1 18 0v9.5"/><path class="logo__arch" d="M4 25.5h24"/><circle class="logo__dot" cx="16" cy="20" r="2.6"/></svg>
+    <span>antre</span>
+  </div>
+  <h1 id="title"></h1>
+  <p id="tagline"></p>
+  <script src="/og-card.js"></script>
+</body>
+</html>

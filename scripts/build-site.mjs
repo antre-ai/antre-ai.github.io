@@ -1,0 +1,245 @@
+// Builds https://antre-ai.github.io/: the landing page (EN at /, FR at /fr/), public files,
+// and, from a checkout of antre-ai/antre, the docs under /docs/, install.sh and the
+// design tokens. See README.md for the deployment flow.
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+export const DEFAULT_ORIGIN = "https://antre-ai.github.io";
+export const SOURCE_REPO = "antre-ai/antre";
+const DEFAULT_HOST = new URL(DEFAULT_ORIGIN).host;
+const LOCALES = ["en", "fr"];
+
+const FONT_PACKAGES = [
+	{ pkg: "@fontsource-variable/geologica", family: "Geologica" },
+	{ pkg: "@fontsource-variable/atkinson-hyperlegible-next", family: "Atkinson Hyperlegible Next" },
+	{ pkg: "@fontsource-variable/atkinson-hyperlegible-mono", family: "Atkinson Hyperlegible Mono" },
+];
+const FONT_SUBSETS = new Set(["latin", "latin-ext"]);
+// Text files under public/ that name the site host; it is swapped for the custom domain when set.
+const HOST_FILES = ["llms.txt", ".well-known"];
+
+/** Validates SITE_DOMAIN: a bare host name, never a URL or anything that could break out of HTML or CNAME. */
+export function resolveOrigin(domain) {
+	const value = (domain ?? "").trim().toLowerCase();
+	if (!value) return { origin: DEFAULT_ORIGIN, cname: null };
+	if (!/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value)) {
+		throw new Error(`SITE_DOMAIN must be a bare host name like antre.example, got ${JSON.stringify(domain)}`);
+	}
+	return { origin: `https://${value}`, cname: value };
+}
+
+/** Replaces {{key}} with the locale string or a global; an unknown key is a build error. */
+export function renderTemplate(template, strings, globals) {
+	return template.replace(/\{\{([\w.]+)\}\}/g, (_, key) => {
+		const value = strings[key] ?? globals[key];
+		if (value === undefined) throw new Error(`Unknown template key: ${key}`);
+		return String(value);
+	});
+}
+
+/** Keeps the latin and latin-ext faces of a fontsource stylesheet, renamed to the token family and pointed at /fonts/. */
+export function fontFaces(css, family) {
+	const faces = [];
+	for (const match of css.matchAll(/\/\*\s*([\w-]+)\s*\*\/\s*(@font-face\s*\{[^}]*\})/g)) {
+		const [, name, block] = match;
+		const subset = name.match(/-(latin-ext|latin)-wght-/)?.[1];
+		if (!FONT_SUBSETS.has(subset)) continue;
+		const file = block.match(/url\(\.\/files\/([\w.-]+\.woff2)\)/)?.[1];
+		if (!file) continue;
+		faces.push({
+			file,
+			css: block
+				.replace(/font-family:\s*'[^']+'/, `font-family: '${family}'`)
+				.replace(/url\(\.\/files\//, "url(/fonts/"),
+		});
+	}
+	return faces;
+}
+
+/**
+ * The update checker's manifest (crates/gateway/src/update_check.rs): the newest published
+ * release as `stable`, and the newest pre-release as `unstable` when it is more recent.
+ */
+export function releasesManifest(releases) {
+	const published = releases
+		.filter((release) => !release.draft && release.published_at)
+		.sort((a, b) => b.published_at.localeCompare(a.published_at));
+	const entry = (release) => ({ version: release.tag_name.replace(/^v/, ""), release_url: release.html_url });
+	const stable = published.find((release) => !release.prerelease);
+	const unstable = published.find((release) => release.prerelease);
+	const manifest = {};
+	if (stable) manifest.stable = entry(stable);
+	if (unstable && (!stable || unstable.published_at > stable.published_at)) manifest.unstable = entry(unstable);
+	return manifest;
+}
+
+async function fetchReleases(fetchImpl, token) {
+	const headers = { accept: "application/vnd.github+json", "user-agent": "antre-site-build" };
+	if (token) headers.authorization = `Bearer ${token}`;
+	const response = await fetchImpl(`https://api.github.com/repos/${SOURCE_REPO}/releases?per_page=30`, { headers });
+	if (!response.ok) throw new Error(`GitHub releases API answered ${response.status}`);
+	return response.json();
+}
+
+async function exists(file) {
+	try {
+		await stat(file);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function rewriteHost(target, origin) {
+	if (origin === DEFAULT_ORIGIN) return;
+	const files = (await stat(target)).isFile()
+		? [target]
+		: (await readdir(target, { withFileTypes: true, recursive: true }))
+				.filter((entry) => entry.isFile())
+				.map((entry) => path.join(entry.parentPath, entry.name));
+	for (const file of files) {
+		const text = await readFile(file, "utf8");
+		if (text.includes(DEFAULT_HOST)) await writeFile(file, text.replaceAll(DEFAULT_HOST, new URL(origin).host));
+	}
+}
+
+async function buildFonts(outDir) {
+	const fontsDir = path.join(outDir, "fonts");
+	await mkdir(fontsDir, { recursive: true });
+	const css = [];
+	for (const { pkg, family } of FONT_PACKAGES) {
+		const pkgDir = path.dirname(require.resolve(`${pkg}/package.json`));
+		const styles = [await readFile(path.join(pkgDir, "wght.css"), "utf8")];
+		if (await exists(path.join(pkgDir, "wght-italic.css"))) {
+			styles.push(await readFile(path.join(pkgDir, "wght-italic.css"), "utf8"));
+		}
+		for (const face of styles.flatMap((style) => fontFaces(style, family))) {
+			await cp(path.join(pkgDir, "files", face.file), path.join(fontsDir, face.file));
+			css.push(face.css);
+		}
+	}
+	return `/* Generated by build-site.mjs from @fontsource-variable packages (SIL OFL 1.1). */\n${css.join("\n\n")}\n`;
+}
+
+function gitHead(dir) {
+	try {
+		return execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+	} catch {
+		return null;
+	}
+}
+
+const NOT_FOUND_PAGE = `<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Page not found · Antre</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/theme.js"></script>
+</head>
+<body>
+  <main class="section"><div class="wrap">
+    <p class="overline">404</p>
+    <h1 class="section__title">This tunnel leads nowhere.</h1>
+    <p class="lede">The page you are looking for is not in the lair. Try the <a href="/">home page</a> or the <a href="/docs/">documentation</a>.</p>
+    <p class="lede" lang="fr">Cette page n'existe pas. Retournez à l'<a href="/fr/">accueil</a> ou à la <a href="/docs/">documentation</a>.</p>
+  </div></main>
+</body>
+</html>
+`;
+
+export async function buildSite({
+	outDir = path.join(siteDir, "dist"),
+	antreDir = process.env.ANTRE_DIR || path.join(siteDir, "antre"),
+	domain = process.env.SITE_DOMAIN,
+	requireDocs = false,
+	releases,
+	fetchImpl = globalThis.fetch,
+	token = process.env.GITHUB_TOKEN,
+} = {}) {
+	const { origin, cname } = resolveOrigin(domain);
+	await rm(outDir, { recursive: true, force: true });
+	await mkdir(path.join(outDir, "assets"), { recursive: true });
+
+	const template = await readFile(path.join(siteDir, "src", "index.html"), "utf8");
+	const version = process.env.GITHUB_SHA?.slice(0, 12) || "dev";
+	for (const locale of LOCALES) {
+		const strings = JSON.parse(await readFile(path.join(siteDir, "src", "i18n", `${locale}.json`), "utf8"));
+		const html = renderTemplate(template, strings, { site: origin, version });
+		const pageDir = path.join(outDir, strings.path);
+		await mkdir(pageDir, { recursive: true });
+		await writeFile(path.join(pageDir, "index.html"), html);
+	}
+
+	await cp(path.join(siteDir, "src", "assets"), path.join(outDir, "assets"), { recursive: true });
+	await cp(
+		path.join(antreDir, "crates", "web", "ui", "src", "theme", "tokens.css"),
+		path.join(outDir, "assets", "tokens.css"),
+	);
+	await writeFile(path.join(outDir, "assets", "fonts.css"), await buildFonts(outDir));
+
+	await cp(path.join(siteDir, "public"), outDir, { recursive: true });
+	for (const entry of HOST_FILES) {
+		await rewriteHost(path.join(outDir, entry), origin);
+	}
+	await cp(path.join(antreDir, "install.sh"), path.join(outDir, "install.sh"));
+
+	const releaseList = releases ?? (await fetchReleases(fetchImpl, token));
+	const manifest = releasesManifest(releaseList);
+	await writeFile(path.join(outDir, "releases.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+
+	await writeFile(path.join(outDir, "404.html"), NOT_FOUND_PAGE);
+	await writeFile(path.join(outDir, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
+	await writeFile(
+		path.join(outDir, "sitemap.xml"),
+		`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${["/", "/fr/", "/docs/"]
+			.map((loc) => `  <url><loc>${origin}${loc}</loc></url>`)
+			.join("\n")}\n</urlset>\n`,
+	);
+	await writeFile(path.join(outDir, ".nojekyll"), "");
+	if (cname) await writeFile(path.join(outDir, "CNAME"), `${cname}\n`);
+	// Read by the scheduled workflow run to skip rebuilding when nothing changed.
+	await writeFile(
+		path.join(outDir, "build.json"),
+		`${JSON.stringify(
+			{
+				antre: process.env.ANTRE_SHA || gitHead(antreDir),
+				site: process.env.GITHUB_SHA || gitHead(siteDir),
+				release: manifest.stable?.version ?? null,
+				prerelease: manifest.unstable?.version ?? null,
+				domain: cname,
+			},
+			null,
+			2,
+		)}\n`,
+	);
+
+	const docsDir = path.join(antreDir, "docs", "dist");
+	if (await exists(path.join(docsDir, "index.html"))) {
+		await cp(docsDir, path.join(outDir, "docs"), { recursive: true });
+	} else if (requireDocs) {
+		throw new Error(`Docs build not found at ${docsDir}; run "npm run build" in ${path.join(antreDir, "docs")} first`);
+	} else {
+		console.warn(`warning: no docs build at ${docsDir}, /docs/ will be missing`);
+	}
+
+	return { outDir, origin, cname, manifest };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	const offline = process.argv.includes("--offline");
+	const { outDir, origin, cname } = await buildSite({
+		requireDocs: process.argv.includes("--require-docs"),
+		releases: offline ? [] : undefined,
+	});
+	console.log(`Built ${origin} into ${path.relative(process.cwd(), outDir) || "."}${cname ? ` (CNAME ${cname})` : ""}`);
+}
