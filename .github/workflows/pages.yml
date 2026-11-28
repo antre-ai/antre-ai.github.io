@@ -12,7 +12,7 @@ on:
         description: "antre-ai/antre branch, tag or commit to build the docs from"
         default: main
         type: string
-  # Picks up docs and release changes in antre-ai/antre; skipped when nothing changed.
+  # Picks up docs, release and screenshot changes in antre-ai/antre; skipped when nothing changed.
   schedule:
     - cron: "23 * * * *"
 
@@ -56,11 +56,13 @@ jobs:
             exit 0
           fi
           antre_sha=$(git ls-remote https://github.com/antre-ai/antre.git refs/heads/main | cut -f1)
+          screenshots_sha=$(git ls-remote https://github.com/antre-ai/antre.git refs/heads/site-screenshots | cut -f1)
           release=$(curl -fsSL -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/antre-ai/antre/releases?per_page=1" | jq -r '.[0].tag_name // ""')
           deployed=$(curl -fsSL "$ORIGIN/build.json" || echo '{}')
           if [ "$(jq -r '.antre // ""' <<<"$deployed")" = "$antre_sha" ] \
             && [ "$(jq -r '.site // ""' <<<"$deployed")" = "$SITE_SHA" ] \
+            && [ "$(jq -r '.screenshots // ""' <<<"$deployed")" = "$screenshots_sha" ] \
             && [ "$(jq -r '.latest_tag // ""' <<<"$deployed")" = "$release" ]; then
             echo "Nothing changed since the deployed build."
             echo "build=false" >> "$GITHUB_OUTPUT"
@@ -94,6 +96,16 @@ jobs:
             /crates/web/ui/src/theme/
             /install.sh
           sparse-checkout-cone-mode: false
+
+      # Published weekly by antre's Site screenshots workflow; placeholders are shown until it has run.
+      - name: Fetch app screenshots
+        run: |
+          if git clone --quiet --depth 1 --branch site-screenshots \
+            https://github.com/antre-ai/antre.git screenshots; then
+            echo "SCREENSHOTS_SHA=$(git -C screenshots rev-parse HEAD)" >> "$GITHUB_ENV"
+          else
+            echo "No site-screenshots branch yet, keeping the placeholders."
+          fi
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

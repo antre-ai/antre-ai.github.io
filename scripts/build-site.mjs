@@ -2,6 +2,7 @@
 // and, from a checkout of antre-ai/antre, the docs under /docs/, install.sh and the
 // design tokens. See README.md for the deployment flow.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -21,6 +22,8 @@ const FONT_PACKAGES = [
 	{ pkg: "@fontsource-variable/atkinson-hyperlegible-mono", family: "Atkinson Hyperlegible Mono" },
 ];
 const FONT_SUBSETS = new Set(["latin", "latin-ext"]);
+// App screenshots published by antre's Site screenshots workflow on its site-screenshots branch.
+export const SCREENSHOTS = { chat: "chat-desktop.png", settings: "settings-desktop.png", phone: "chat-phone.png" };
 // Text files under public/ that name the site host; it is swapped for the custom domain when set.
 const HOST_FILES = ["llms.txt", ".well-known"];
 
@@ -85,6 +88,42 @@ async function fetchReleases(fetchImpl, token) {
 	const response = await fetchImpl(`https://api.github.com/repos/${SOURCE_REPO}/releases?per_page=30`, { headers });
 	if (!response.ok) throw new Error(`GitHub releases API answered ${response.status}`);
 	return response.json();
+}
+
+function escapeAttr(value) {
+	return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+}
+
+/** Width and height from a PNG header, or null when the buffer is not a PNG. */
+export function pngSize(buffer) {
+	if (buffer.length < 24 || buffer.toString("ascii", 1, 4) !== "PNG") return null;
+	return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+}
+
+/** Copies the screenshots that exist and returns, per slot, an <img> or the placeholder. */
+async function prepareScreenshots(screenshotsDir, outDir) {
+	const shots = {};
+	for (const [slot, file] of Object.entries(SCREENSHOTS)) {
+		let buffer;
+		try {
+			buffer = await readFile(path.join(screenshotsDir, file));
+		} catch {
+			continue;
+		}
+		const size = pngSize(buffer);
+		if (!size) continue;
+		await mkdir(path.join(outDir, "screenshots"), { recursive: true });
+		await writeFile(path.join(outDir, "screenshots", file), buffer);
+		const hash = createHash("sha256").update(buffer).digest("hex").slice(0, 10);
+		shots[slot] = { src: `/screenshots/${file}?v=${hash}`, ...size };
+	}
+	return shots;
+}
+
+function shotMarkup(shot, caption, placeholder) {
+	if (!shot) return `<div class="shot__frame"><span>${placeholder}</span></div>`;
+	// Retina captures: display at half their pixel size.
+	return `<div class="shot__frame shot__frame--img"><img src="${shot.src}" alt="${escapeAttr(caption)}" width="${shot.width / 2}" height="${shot.height / 2}" loading="lazy" decoding="async"></div>`;
 }
 
 async function exists(file) {
@@ -160,6 +199,7 @@ const NOT_FOUND_PAGE = `<!doctype html>
 export async function buildSite({
 	outDir = path.join(siteDir, "dist"),
 	antreDir = process.env.ANTRE_DIR || path.join(siteDir, "antre"),
+	screenshotsDir = process.env.SCREENSHOTS_DIR || path.join(siteDir, "screenshots"),
 	domain = process.env.SITE_DOMAIN,
 	requireDocs = false,
 	releases,
@@ -172,9 +212,16 @@ export async function buildSite({
 
 	const template = await readFile(path.join(siteDir, "src", "index.html"), "utf8");
 	const version = process.env.GITHUB_SHA?.slice(0, 12) || "dev";
+	const shots = await prepareScreenshots(screenshotsDir, outDir);
 	for (const locale of LOCALES) {
 		const strings = JSON.parse(await readFile(path.join(siteDir, "src", "i18n", `${locale}.json`), "utf8"));
-		const html = renderTemplate(template, strings, { site: origin, version });
+		const shotGlobals = Object.fromEntries(
+			Object.keys(SCREENSHOTS).map((slot) => [
+				`shot.${slot}`,
+				shotMarkup(shots[slot], strings[`shots.${slot}`], strings["shots.soon"]),
+			]),
+		);
+		const html = renderTemplate(template, strings, { site: origin, version, ...shotGlobals });
 		const pageDir = path.join(outDir, strings.path);
 		await mkdir(pageDir, { recursive: true });
 		await writeFile(path.join(pageDir, "index.html"), html);
@@ -217,6 +264,7 @@ export async function buildSite({
 				release: manifest.stable?.version ?? null,
 				prerelease: manifest.unstable?.version ?? null,
 				domain: cname,
+				screenshots: process.env.SCREENSHOTS_SHA || gitHead(screenshotsDir),
 			},
 			null,
 			2,
@@ -232,7 +280,7 @@ export async function buildSite({
 		console.warn(`warning: no docs build at ${docsDir}, /docs/ will be missing`);
 	}
 
-	return { outDir, origin, cname, manifest };
+	return { outDir, origin, cname, manifest, shots };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

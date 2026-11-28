@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 
-import { buildSite, DEFAULT_ORIGIN, fontFaces, releasesManifest, renderTemplate, resolveOrigin } from "../scripts/build-site.mjs";
+import { buildSite, DEFAULT_ORIGIN, fontFaces, pngSize, releasesManifest, renderTemplate, resolveOrigin } from "../scripts/build-site.mjs";
 
 const exists = (file) =>
 	stat(file).then(
@@ -84,6 +84,26 @@ async function emptyAntre(work) {
 	return dir;
 }
 
+/** Smallest PNG header pngSize() reads: signature, IHDR length and type, width, height. */
+function fakePng(width, height) {
+	const buffer = Buffer.alloc(33);
+	Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buffer, 0);
+	buffer.write("IHDR", 12, "ascii");
+	buffer.writeUInt32BE(width, 16);
+	buffer.writeUInt32BE(height, 20);
+	return buffer;
+}
+
+describe("pngSize", () => {
+	test("reads the IHDR dimensions", () => {
+		assert.deepEqual(pngSize(fakePng(2880, 1800)), { width: 2880, height: 1800 });
+	});
+
+	test("rejects other files", () => {
+		assert.equal(pngSize(Buffer.from("<svg></svg>")), null);
+	});
+});
+
 describe("releasesManifest", () => {
 	test("is empty before the first release", () => {
 		assert.deepEqual(releasesManifest([]), {});
@@ -113,9 +133,26 @@ describe("buildSite", () => {
 	});
 	after(() => rm(work, { recursive: true, force: true }));
 
+	test("uses the app screenshots that exist and keeps placeholders for the others", async () => {
+		const outDir = path.join(work, "shots");
+		const screenshotsDir = path.join(work, "screens");
+		await mkdir(screenshotsDir, { recursive: true });
+		await writeFile(path.join(screenshotsDir, "chat-desktop.png"), fakePng(2880, 1800));
+		await writeFile(path.join(screenshotsDir, "chat-phone.png"), Buffer.from("not a png"));
+		await buildSite({ outDir, antreDir: antre, screenshotsDir, domain: "", releases: [] });
+
+		const en = await readFile(path.join(outDir, "index.html"), "utf8");
+		const fr = await readFile(path.join(outDir, "fr", "index.html"), "utf8");
+		assert.match(en, /<img src="\/screenshots\/chat-desktop\.png\?v=[0-9a-f]{10}" alt="Chat with per-tool cards and inline diffs" width="1440" height="900"/);
+		assert.match(fr, /alt="La conversation, avec une carte par outil et les diffs en ligne"/);
+		assert.equal((en.match(/Screenshot coming soon/g) ?? []).length, 2);
+		assert.ok(await exists(path.join(outDir, "screenshots", "chat-desktop.png")));
+		assert.equal(await exists(path.join(outDir, "screenshots", "chat-phone.png")), false);
+	});
+
 	test("builds EN and FR pages, assets and Pages files without a CNAME by default", async () => {
 		const outDir = path.join(work, "default");
-		await buildSite({ outDir, antreDir: antre, domain: "", releases: RELEASES });
+		await buildSite({ outDir, antreDir: antre, screenshotsDir: path.join(work, "none"), domain: "", releases: RELEASES });
 
 		const en = await readFile(path.join(outDir, "index.html"), "utf8");
 		const fr = await readFile(path.join(outDir, "fr", "index.html"), "utf8");
@@ -141,7 +178,7 @@ describe("buildSite", () => {
 
 	test("writes the CNAME and rewrites the origin when SITE_DOMAIN is set", async () => {
 		const outDir = path.join(work, "custom");
-		await buildSite({ outDir, antreDir: antre, domain: "antre.example", releases: [] });
+		await buildSite({ outDir, antreDir: antre, screenshotsDir: path.join(work, "none"), domain: "antre.example", releases: [] });
 
 		assert.equal(await readFile(path.join(outDir, "CNAME"), "utf8"), "antre.example\n");
 		const en = await readFile(path.join(outDir, "index.html"), "utf8");

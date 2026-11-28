@@ -133,6 +133,8 @@ svg { flex: none; }
 .shot { margin: 0; }
 .shot__frame { display: grid; place-items: center; aspect-ratio: 16 / 10; border: 1px dashed var(--line-strong); border-radius: var(--corner-l); background: repeating-linear-gradient(135deg, var(--raised) 0 12px, var(--raised-2) 12px 24px); color: var(--ink-faint); font-family: var(--font-display); font-size: 13px; text-align: center; padding: var(--space-4); }
 .shot--phone .shot__frame { aspect-ratio: 9 / 19; max-width: 220px; margin: 0 auto; border-radius: 28px; }
+.shot__frame--img { padding: 0; border-style: solid; border-color: var(--line); background: var(--raised); overflow: hidden; box-shadow: var(--elev-2); }
+.shot__frame--img img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 .shot figcaption { margin-top: var(--space-3); color: var(--ink-muted); font-size: 14px; }
 .shot--phone figcaption { text-align: center; }
 

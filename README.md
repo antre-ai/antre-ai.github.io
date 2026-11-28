@@ -15,6 +15,7 @@ documentation from the `docs/` folder of the main repository.
 | `/install.sh` | `install.sh` in antre-ai/antre |
 | `/releases.json` | built from the antre-ai/antre GitHub releases (update checker manifest) |
 | `/llms.txt`, `/.well-known/*` | `public/` |
+| `/screenshots/*.png` | branch `site-screenshots` of antre-ai/antre (captured weekly by its Site screenshots workflow; placeholders until it has run) |
 | brand images | `public/` (rendered, see below) |
 
 Colors, type and spacing come from the app's design tokens
@@ -38,8 +39,8 @@ flowchart LR
 `.github/workflows/pages.yml` needs no secret: antre is public, so the build
 checks it out anonymously (sparse: `docs/`, the theme tokens, `install.sh`),
 and `actions/deploy-pages` uses a short-lived OIDC token. The scheduled run
-compares `build.json` of the live site (antre commit, this repo's commit,
-latest release tag) with the current state and exits early when nothing
+compares `build.json` of the live site (antre commit, screenshots commit, this
+repo's commit, latest release tag) with the current state and exits early when nothing
 changed, so docs and release changes in antre go live within about an hour.
 To publish right away, run the workflow by hand.
 
@@ -62,7 +63,8 @@ python3 -m http.server 4317 --bind 127.0.0.1 --directory dist
 npm test
 ```
 
-`--offline` skips the GitHub API and writes an empty `releases.json`.
+Put screenshots in `screenshots/` (or point `SCREENSHOTS_DIR` elsewhere) to see
+them locally. `--offline` skips the GitHub API and writes an empty `releases.json`.
 
 ## Custom domain
 
