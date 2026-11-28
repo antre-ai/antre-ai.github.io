@@ -93,8 +93,10 @@ jobs:
           ref: ${{ inputs.antre_ref || vars.ANTRE_REF || 'main' }}
           path: antre
           persist-credentials: false
+          # docs/src/changelog.md is a symlink to the root CHANGELOG.md.
           sparse-checkout: |
             /docs/
+            /CHANGELOG.md
             /crates/web/ui/src/theme/
             /install.sh
           sparse-checkout-cone-mode: false
