@@ -175,3 +175,9 @@ svg { flex: none; }
 .footer h2 { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: var(--space-1); }
 .footer nav a { color: var(--ink-muted); font-size: 14px; }
 .footer nav a:hover { color: var(--ink-strong); }
+
+/* Language suggestion, shown by site.js when the browser prefers the other locale */
+.lang-suggest { background: var(--raised); border-bottom: 1px solid var(--line); font-size: 14px; }
+.lang-suggest__inner { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.lang-suggest p { flex: 1; color: var(--ink-strong); }
+.lang-suggest .icon-btn { width: 32px; height: 32px; margin-right: calc(-1 * var(--space-2)); }

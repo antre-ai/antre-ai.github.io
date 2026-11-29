@@ -185,6 +185,11 @@ describe("buildSite", () => {
 		assert.equal(await exists(path.join(outDir, "CNAME")), false);
 		assert.match(await readFile(path.join(outDir, "assets", "fonts.css"), "utf8"), /font-family: 'Geologica'/);
 		assert.match(fr, /og-social-fr\.png/);
+		// Each page carries a hidden suggestion for the other locale, written in that locale.
+		assert.match(en, /<div class="lang-suggest" lang="fr" data-lang-suggest hidden>/);
+		assert.match(en, /Ce site existe aussi en français\.[\s\S]*href="\/fr\/" hreflang="fr">Lire en français</);
+		assert.match(fr, /<div class="lang-suggest" lang="en" data-lang-suggest hidden>/);
+		assert.match(fr, /This site is also available in English\.[\s\S]*href="\/" hreflang="en">Read in English</);
 		assert.deepEqual(JSON.parse(await readFile(path.join(outDir, "releases.json"), "utf8")), {
 			stable: { version: "20261201.01", release_url: "https://github.com/antre-ai/antre/releases/tag/20261201.01" },
 		});

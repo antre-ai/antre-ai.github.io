@@ -1,12 +1,55 @@
 const root = document.documentElement;
 
+// Picking the theme the OS already uses clears the saved choice, so the page follows the OS again.
 document.querySelector("[data-theme-toggle]")?.addEventListener("click", () => {
 	const next = root.dataset.theme === "dark" ? "light" : "dark";
 	root.dataset.theme = next;
+	const osTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 	try {
-		localStorage.setItem("antre-site-theme", next);
+		if (next === osTheme) localStorage.removeItem("antre-site-theme");
+		else localStorage.setItem("antre-site-theme", next);
 	} catch {}
 });
+
+function savedLanguage() {
+	try {
+		return localStorage.getItem("antre-site-lang");
+	} catch {
+		return null;
+	}
+}
+
+function saveLanguage(lang) {
+	try {
+		localStorage.setItem("antre-site-lang", lang);
+	} catch {}
+}
+
+// First browser language the site has a page for, by primary subtag ("fr-CA" counts as "fr").
+function preferredLanguage(available) {
+	for (const tag of navigator.languages ?? [navigator.language]) {
+		const lang = tag?.toLowerCase().split("-")[0];
+		if (available.includes(lang)) return lang;
+	}
+	return null;
+}
+
+// Following a language link is an explicit choice: remember it so the suggestion stays quiet.
+for (const link of document.querySelectorAll("a[hreflang]")) {
+	link.addEventListener("click", () => saveLanguage(link.hreflang));
+}
+
+const suggestion = document.querySelector("[data-lang-suggest]");
+if (suggestion && !savedLanguage()) {
+	const pageLang = root.lang;
+	if (preferredLanguage([pageLang, suggestion.lang]) === suggestion.lang) {
+		suggestion.hidden = false;
+		suggestion.querySelector("[data-lang-suggest-dismiss]").addEventListener("click", () => {
+			saveLanguage(pageLang);
+			suggestion.hidden = true;
+		});
+	}
+}
 
 async function copyText(text) {
 	try {

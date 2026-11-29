@@ -34,6 +34,16 @@
 <body>
   <a class="skip" href="#main">{{nav.skip}}</a>
 
+  <div class="lang-suggest" lang="{{nav.otherLangCode}}" data-lang-suggest hidden>
+    <div class="wrap lang-suggest__inner">
+      <p>{{langSuggest.text}}</p>
+      <a class="btn btn--primary btn--sm" href="{{nav.otherLangPath}}" hreflang="{{nav.otherLangCode}}">{{langSuggest.action}}</a>
+      <button class="icon-btn" type="button" data-lang-suggest-dismiss aria-label="{{langSuggest.dismiss}}" title="{{langSuggest.dismiss}}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="wrap topbar__inner">
       <a class="logo" href="{{path}}" aria-label="Antre">

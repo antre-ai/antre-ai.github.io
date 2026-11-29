@@ -87,6 +87,11 @@ the org); the file is only informative.
   the template but missing from a locale fails the build. French uses the
   formal "vous". A new locale needs its JSON file (with `path`) and an entry
   in `LOCALES` in `scripts/build-site.mjs`.
+- The theme follows the OS, live, until the visitor picks the other one with
+  the toggle (`localStorage["antre-site-theme"]`; picking the OS theme again
+  clears it). When the browser prefers the other locale, a banner offers it;
+  following a language link or dismissing the banner is remembered in
+  `localStorage["antre-site-lang"]`. There is no automatic redirect.
 - The brand images in `public/` come from the Antre mark (cave arch and
   lantern dot): `favicon.svg` (app icon) and `antre-avatar.svg` (square
   avatar, also the GitHub org avatar). `npm run images` (Playwright, run
