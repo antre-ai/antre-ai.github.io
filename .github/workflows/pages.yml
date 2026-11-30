@@ -2,19 +2,19 @@
 # (docs, install.sh, design tokens) and deploys it with GitHub Pages. No stored secret:
 # antre is public and deploy-pages uses a short-lived OIDC token. See README.md.
 name: Pages
+run-name: Pages (antre ${{ inputs.antre_ref || 'main' }})
 
 on:
   push:
     branches: [main]
+  # Dispatched by antre-ai/antre's Site rebuild workflow when the docs, changelog, design
+  # tokens or install.sh change on main, on a release and after new screenshots; also by hand.
   workflow_dispatch:
     inputs:
       antre_ref:
-        description: "antre-ai/antre branch, tag or commit to build from (empty: the ANTRE_REF variable, else main)"
-        default: ""
+        description: "antre-ai/antre commit, branch or tag to build from"
+        default: main
         type: string
-  # Picks up docs, release and screenshot changes in antre-ai/antre; skipped when nothing changed.
-  schedule:
-    - cron: "23 * * * *"
 
 permissions: {}
 
@@ -37,44 +37,9 @@ jobs:
           advanced-security: false
           online-audits: false
 
-  changes:
-    name: Check for changes
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      build: ${{ steps.compare.outputs.build }}
-    steps:
-      - name: Compare with the deployed build
-        id: compare
-        env:
-          EVENT: ${{ github.event_name }}
-          SITE_SHA: ${{ github.sha }}
-          ANTRE_REF: ${{ vars.ANTRE_REF || 'main' }}
-          ORIGIN: ${{ vars.SITE_DOMAIN && format('https://{0}', vars.SITE_DOMAIN) || 'https://antre-ai.github.io' }}
-        run: |
-          if [ "$EVENT" != "schedule" ]; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          antre_sha=$(git ls-remote https://github.com/antre-ai/antre.git "refs/heads/${ANTRE_REF}" | cut -f1)
-          screenshots_sha=$(git ls-remote https://github.com/antre-ai/antre.git refs/heads/site-screenshots | cut -f1)
-          release=$(curl -fsSL -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/antre-ai/antre/releases?per_page=1" | jq -r '.[0].tag_name // ""')
-          deployed=$(curl -fsSL "$ORIGIN/build.json" || echo '{}')
-          if [ "$(jq -r '.antre // ""' <<<"$deployed")" = "$antre_sha" ] \
-            && [ "$(jq -r '.site // ""' <<<"$deployed")" = "$SITE_SHA" ] \
-            && [ "$(jq -r '.screenshots // ""' <<<"$deployed")" = "$screenshots_sha" ] \
-            && [ "$(jq -r '.latest_tag // ""' <<<"$deployed")" = "$release" ]; then
-            echo "Nothing changed since the deployed build."
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          fi
-
   build:
     name: Build site
-    needs: [zizmor, changes]
-    if: needs.changes.outputs.build == 'true'
+    needs: zizmor
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -89,8 +54,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           repository: antre-ai/antre
-          # vars.ANTRE_REF lets the site follow a branch of antre until it is merged.
-          ref: ${{ inputs.antre_ref || vars.ANTRE_REF || 'main' }}
+          ref: ${{ inputs.antre_ref || 'main' }}
           path: antre
           persist-credentials: false
           # docs/src/changelog.md is a symlink to the root CHANGELOG.md.

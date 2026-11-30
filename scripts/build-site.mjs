@@ -288,7 +288,7 @@ export async function buildSite({
 	);
 	await writeFile(path.join(outDir, ".nojekyll"), "");
 	if (cname) await writeFile(path.join(outDir, "CNAME"), `${cname}\n`);
-	// Read by the scheduled workflow run to skip rebuilding when nothing changed.
+	// Says what the live site was built from, for debugging a deploy.
 	await writeFile(
 		path.join(outDir, "build.json"),
 		`${JSON.stringify(

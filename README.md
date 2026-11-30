@@ -27,26 +27,26 @@ third-party requests and ships a strict Content-Security-Policy.
 
 ```mermaid
 flowchart LR
-  push["push to main (this repo)"] --> changes
-  dispatch["workflow_dispatch<br/>(optional antre ref)"] --> changes
-  cron["hourly schedule"] --> changes{"antre main, latest<br/>release or this repo<br/>changed?"}
-  changes -- no --> skip["skip"]
-  changes -- yes --> build["build<br/>checkout antre (public, read-only)<br/>build docs + site"]
-  build --> deploy["deploy-pages<br/>(OIDC, no stored secret)"]
+  push["push to main (this repo)"] --> build
+  rebuild["antre's Site rebuild workflow<br/>(docs, changelog, tokens or install.sh<br/>on main, release, screenshots)"] -- "workflow_dispatch<br/>antre_ref = commit" --> build
+  manual["manual run<br/>(optional antre_ref)"] --> build
+  build["build<br/>checkout antre at antre_ref (public, read-only)<br/>build docs + site"] --> deploy["deploy-pages<br/>(OIDC, no stored secret)"]
   deploy --> web["https://antre-ai.github.io/"]
 ```
 
 `.github/workflows/pages.yml` needs no secret: antre is public, so the build
-checks it out anonymously (sparse: `docs/`, the theme tokens, `install.sh`),
-and `actions/deploy-pages` uses a short-lived OIDC token. The scheduled run
-compares `build.json` of the live site (antre commit, screenshots commit, this
-repo's commit, latest release tag) with the current state and exits early when nothing
-changed, so docs and release changes in antre go live within about an hour.
-To publish right away, run the workflow by hand.
+checks it out anonymously (sparse: `docs/`, `CHANGELOG.md`, the theme tokens,
+`install.sh`), and `actions/deploy-pages` uses a short-lived OIDC token.
 
-GitHub disables scheduled workflows of a public repository after 60 days
-without activity in it. When that happens GitHub emails the admins; re-enable
-the workflow in the Actions tab, or push anything here.
+Changes in antre reach the site through antre's `site-rebuild.yml`: it runs
+on the relevant pushes to antre's `main`, after a release and after new
+screenshots, and dispatches this workflow with the antre commit to build. It
+authenticates with a GitHub App installed only on this repository, with only
+Actions: write; the App and its two settings in antre are described under
+"Automatic rebuilds" in antre's `docs/README.md`. Without the App, run this
+workflow by hand to publish antre changes. `build.json` on the live site
+records the antre, screenshots and site commits and the latest release tag the
+deploy was built from.
 
 Docs changes are validated in antre itself (its Docs workflow builds them
 with the same `/docs` base path and checks links on every pull request).
@@ -66,11 +66,10 @@ npm test
 Put screenshots in `screenshots/` (or point `SCREENSHOTS_DIR` elsewhere) to see
 them locally. `--offline` skips the GitHub API and writes an empty `releases.json`.
 
-## Following another antre branch
+## Previewing another antre branch
 
-The repository variable `ANTRE_REF` (default `main`) picks the antre branch the
-docs, tokens and install script come from, for the scheduled and push runs
-alike. Delete it once that branch is merged.
+Run the Pages workflow by hand with `antre_ref` set to an antre branch, tag
+or commit. The next push or dispatch goes back to antre's `main`.
 
 ## Custom domain
 
