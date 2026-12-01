@@ -32,6 +32,10 @@ export const SCREENSHOTS = {
 	drawer: { name: "drawer-phone", scale: 3 },
 };
 const THEMES = ["dark", "light"];
+// The screenshots section; the chat capture (desktop and phone) is the hero.
+const GALLERY_SLOTS = ["settings", "phone", "drawer"];
+// Below this viewport width the hero shows the phone capture; matches the `.hero-shot` media query in site.css.
+const HERO_PHONE_MAX_WIDTH = 559;
 // Text files under public/ that name the site host; it is swapped for the custom domain when set.
 const HOST_FILES = ["llms.txt", ".well-known"];
 
@@ -152,6 +156,24 @@ function imgTag(image, caption, className) {
 	return `<img${cls} src="${image.src}" alt="${escapeAttr(caption)}" width="${image.width}" height="${image.height}" loading="lazy" decoding="async">`;
 }
 
+/**
+ * The hero: the desktop chat capture, swapped for the phone capture on small screens, in the page's
+ * theme. Both themes are lazy so the hidden one is never downloaded; on wide screens the visible one
+ * is in the first viewport and starts at layout.
+ */
+export function heroMarkup(desktop, phone, alt, placeholder) {
+	if (!desktop) return `<div class="hero-shot hero-shot--empty"><span>${placeholder}</span></div>`;
+	const variants = desktop.any ? [["", desktop.any, phone?.any]] : THEMES.map((theme) => [theme, desktop[theme], phone?.[theme]]);
+	const pictures = variants.map(([theme, wide, narrow]) => {
+		const cls = theme ? ` class="shot__img--${theme}"` : "";
+		const source = narrow
+			? `<source media="(max-width: ${HERO_PHONE_MAX_WIDTH}px)" srcset="${narrow.src}" width="${narrow.width}" height="${narrow.height}">`
+			: "";
+		return `<picture${cls}>${source}${imgTag(wide, alt)}</picture>`;
+	});
+	return `<div class="hero-shot${phone ? " hero-shot--responsive" : ""}">${pictures.join("")}</div>`;
+}
+
 export function shotMarkup(shot, caption, placeholder) {
 	if (!shot) return `<div class="shot__frame"><span>${placeholder}</span></div>`;
 	const images = shot.any
@@ -250,11 +272,12 @@ export async function buildSite({
 	for (const locale of LOCALES) {
 		const strings = JSON.parse(await readFile(path.join(siteDir, "src", "i18n", `${locale}.json`), "utf8"));
 		const shotGlobals = Object.fromEntries(
-			Object.keys(SCREENSHOTS).map((slot) => [
+			GALLERY_SLOTS.map((slot) => [
 				`shot.${slot}`,
 				shotMarkup(shots[slot], strings[`shots.${slot}`], strings["shots.soon"]),
 			]),
 		);
+		shotGlobals["hero.shot"] = heroMarkup(shots.chat, shots.phone, strings["hero.shotAlt"], strings["shots.soon"]);
 		const html = renderTemplate(template, strings, { site: origin, version, ...shotGlobals });
 		const pageDir = path.join(outDir, strings.path);
 		await mkdir(pageDir, { recursive: true });

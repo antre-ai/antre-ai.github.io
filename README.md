@@ -15,7 +15,7 @@ documentation from the `docs/` folder of the main repository.
 | `/install.sh` | `install.sh` in antre-ai/antre |
 | `/releases.json` | built from the antre-ai/antre GitHub releases (update checker manifest) |
 | `/llms.txt`, `/.well-known/*` | `public/` |
-| `/screenshots/*.png` | branch `site-screenshots` of antre-ai/antre, captured weekly by its Site screenshots workflow: desktop chat and settings, phone chat and sessions drawer, each as `<name>-dark.png` and `<name>-light.png` (the page shows the one matching its theme; placeholders until it has run) |
+| `/screenshots/*.png` | branch `site-screenshots` of antre-ai/antre, captured weekly by its Site screenshots workflow: desktop chat and settings, phone chat and sessions drawer, each as `<name>-dark.png` and `<name>-light.png` (the page shows the one matching its theme; placeholders until it has run). The hero is the chat capture, desktop or phone by screen width; the screenshots section shows the others |
 | brand images | `public/` (rendered, see below) |
 
 Colors, type and spacing come from the app's design tokens

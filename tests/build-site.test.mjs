@@ -143,8 +143,10 @@ describe("buildSite", () => {
 
 		const en = await readFile(path.join(outDir, "index.html"), "utf8");
 		const fr = await readFile(path.join(outDir, "fr", "index.html"), "utf8");
-		assert.match(en, /<img src="\/screenshots\/chat-desktop\.png\?v=[0-9a-f]{10}" alt="Chat with per-tool cards and inline diffs" width="1440" height="900"/);
-		assert.match(fr, /alt="La conversation, avec une carte par outil et les diffs en ligne"/);
+		// The chat capture is the hero; without a usable phone capture it has no small-screen source.
+		assert.match(en, /<div class="hero-shot"><picture><img src="\/screenshots\/chat-desktop\.png\?v=[0-9a-f]{10}" alt="The Antre web interface: [^"]+" width="1440" height="900" loading="lazy"/);
+		assert.match(fr, /alt="L'interface web d'Antre : [^"]+"/);
+		assert.doesNotMatch(en, /class="demo"/);
 		assert.equal((en.match(/Screenshot coming soon/g) ?? []).length, 3);
 		assert.ok(await exists(path.join(outDir, "screenshots", "chat-desktop.png")));
 		assert.equal(await exists(path.join(outDir, "screenshots", "chat-phone.png")), false);
@@ -164,6 +166,36 @@ describe("buildSite", () => {
 		assert.match(en, /<img class="shot__img--light" src="\/screenshots\/drawer-phone-light\.png\?v=[0-9a-f]{10}"/);
 		// One theme alone is not enough: the phone slot keeps its placeholder.
 		assert.equal((en.match(/Screenshot coming soon/g) ?? []).length, 3);
+	});
+
+	test("the hero follows the page theme and switches to the phone capture on small screens", async () => {
+		const outDir = path.join(work, "hero");
+		const screenshotsDir = path.join(work, "hero-screens");
+		await mkdir(screenshotsDir, { recursive: true });
+		for (const theme of ["dark", "light"]) {
+			await writeFile(path.join(screenshotsDir, `chat-desktop-${theme}.png`), fakePng(2880, 1800));
+			await writeFile(path.join(screenshotsDir, `chat-phone-${theme}.png`), fakePng(1179, 2556));
+		}
+		await buildSite({ outDir, antreDir: antre, screenshotsDir, domain: "", releases: [] });
+
+		const en = await readFile(path.join(outDir, "index.html"), "utf8");
+		const hero = en.match(/<div class="hero-shot hero-shot--responsive">.*?<\/div>/s)?.[0];
+		assert.ok(hero, "responsive hero missing");
+		for (const theme of ["dark", "light"]) {
+			assert.match(
+				hero,
+				new RegExp(
+					`<picture class="shot__img--${theme}"><source media="\\(max-width: 559px\\)" srcset="/screenshots/chat-phone-${theme}\\.png\\?v=[0-9a-f]{10}" width="393" height="852"><img src="/screenshots/chat-desktop-${theme}\\.png\\?v=[0-9a-f]{10}" alt="The Antre web interface: [^"]+" width="1440" height="900"`,
+				),
+			);
+		}
+	});
+
+	test("the hero keeps a placeholder until the chat is captured", async () => {
+		const outDir = path.join(work, "hero-empty");
+		await buildSite({ outDir, antreDir: antre, screenshotsDir: path.join(work, "none"), domain: "", releases: [] });
+		const fr = await readFile(path.join(outDir, "fr", "index.html"), "utf8");
+		assert.match(fr, /<div class="hero-shot hero-shot--empty"><span>[^<]+<\/span><\/div>/);
 	});
 
 	test("builds EN and FR pages, assets and Pages files without a CNAME by default", async () => {

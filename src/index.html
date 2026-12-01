@@ -81,39 +81,8 @@
           <p class="notice"><span class="notice__dot" aria-hidden="true"></span>{{hero.notice}}</p>
         </div>
 
-        <figure class="demo" aria-label="{{demo.label}}">
-          <div class="demo__bar">
-            <span class="demo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="demo__title">{{demo.session}}</span>
-            <span class="demo__model">qwen3-coder · local</span>
-          </div>
-          <div class="demo__body">
-            <p class="msg msg--user">{{demo.user}}</p>
-            <div class="tools">
-              <div class="tool is-done">
-                <span class="tool__icon" aria-hidden="true">›_</span>
-                <span class="tool__name">{{demo.tool1}}</span>
-                <span class="tool__meta">{{demo.tool1meta}}</span>
-                <span class="tool__state" aria-hidden="true">✓</span>
-              </div>
-              <div class="tool is-done">
-                <span class="tool__icon" aria-hidden="true">±</span>
-                <span class="tool__name">{{demo.tool2}}</span>
-                <span class="tool__meta tool__meta--add">{{demo.tool2meta}}</span>
-                <span class="tool__state" aria-hidden="true">✓</span>
-              </div>
-              <div class="diff" aria-hidden="true">
-                <span class="diff__line diff__line--add">+ ### Channels</span>
-                <span class="diff__line diff__line--add">+ - Slack replies keep their thread</span>
-                <span class="diff__line diff__line--add">+ - Signal voice notes are transcribed</span>
-              </div>
-            </div>
-            <p class="msg msg--agent">{{demo.agent}}<span class="caret" aria-hidden="true"></span></p>
-          </div>
-          <div class="demo__composer">
-            <span>{{demo.composer}}</span>
-            <span class="demo__badge">{{demo.sandbox}}</span>
-          </div>
+        <figure class="hero__shot">
+          {{hero.shot}}
         </figure>
       </div>
     </section>
@@ -169,10 +138,6 @@
         <p class="overline">{{shots.overline}}</p>
         <h2 class="section__title">{{shots.title}}</h2>
         <div class="shots">
-          <figure class="shot shot--wide">
-            {{shot.chat}}
-            <figcaption>{{shots.chat}}</figcaption>
-          </figure>
           <figure class="shot shot--settings">
             {{shot.settings}}
             <figcaption>{{shots.settings}}</figcaption>
